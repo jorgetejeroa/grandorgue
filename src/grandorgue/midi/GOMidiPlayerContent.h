@@ -90,6 +90,12 @@ public:
   const GOMidiEvent &GetCurrentEvent();
   bool Next();
 
+  /** @return the index of the current event (the next one to play) */
+  unsigned GetPos() const { return m_Pos; }
+  /** @return the event at an index, which must be lower than GetEventCount() */
+  const GOMidiEvent &GetEvent(unsigned index) const;
+  unsigned GetEventCount() const;
+
   /** @return the time of the last event in milliseconds from the start */
   GOTime GetLength() const;
 };

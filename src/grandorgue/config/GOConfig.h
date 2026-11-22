@@ -212,6 +212,8 @@ public:
   GOSettingBool MidiPlaylistAutoAdvance;
   // Whether the MIDI playlist starts again after the last piece
   GOSettingBool MidiPlaylistRepeat;
+  // The silence in seconds before the next piece starts
+  GOSettingUnsigned MidiPlaylistGap;
   // The remote control web server
   GOSettingBool RemoteEnabled;
   GOSettingUnsigned RemotePort;

@@ -239,12 +239,16 @@ void GOMidiPlayer::Pause() {
     m_Pause = false;
     m_buttons[ID_MIDI_PLAYER_PAUSE]->Display(m_Pause);
     m_Start = wxGetLocalTimeMillis() - m_Start;
+    // the notes were silenced when pausing: start the held ones again
+    SendHeldNotes();
     HandleTimer();
   } else {
     m_Pause = true;
     m_buttons[ID_MIDI_PLAYER_PAUSE]->Display(m_Pause);
     m_Start = wxGetLocalTimeMillis() - m_Start;
     r_timer.DeleteTimer(this);
+    // no note may go on sounding during the pause
+    SendAllNotesOff();
   }
 }
 
@@ -255,20 +259,58 @@ void GOMidiPlayer::PlayMidiEvent(const GOMidiEvent &e) {
     pMidi->Recv(e);
 }
 
-void GOMidiPlayer::StopPlaying() {
-  if (m_IsPlaying) {
-    for (unsigned i = 1; i < 16; i++) {
-      GOMidiEvent e;
-      e.SetMidiType(GOMidiEvent::MIDI_CTRL_CHANGE);
-      e.SetChannel(i);
-      e.SetKey(MIDI_CTRL_NOTES_OFF);
-      e.SetValue(0);
-      e.SetDevice(m_DeviceID);
-      e.SetTime(wxGetLocalTimeMillis());
-      e.SetAllowedToReload(false);
-      PlayMidiEvent(e);
+void GOMidiPlayer::SendAllNotesOff() {
+  const GOTime now = wxGetLocalTimeMillis();
+
+  for (unsigned channelN = 1; channelN <= 16; channelN++) {
+    GOMidiEvent e;
+
+    e.SetMidiType(GOMidiEvent::MIDI_CTRL_CHANGE);
+    e.SetChannel(channelN);
+    e.SetKey(MIDI_CTRL_NOTES_OFF);
+    e.SetValue(0);
+    e.SetDevice(m_DeviceID);
+    e.SetTime(now);
+    e.SetAllowedToReload(false);
+    PlayMidiEvent(e);
+  }
+}
+
+void GOMidiPlayer::SendHeldNotes() {
+  // the held notes: (channel, key) -> velocity
+  std::map<std::pair<int, int>, int> heldNotes;
+  const unsigned pos = m_content.GetPos();
+  const GOTime now = wxGetLocalTimeMillis();
+
+  for (unsigned i = 0; i < pos && i < m_content.GetEventCount(); i++) {
+    const GOMidiEvent &e = m_content.GetEvent(i);
+
+    if (e.GetMidiType() == GOMidiEvent::MIDI_NOTE) {
+      const std::pair<int, int> note(e.GetChannel(), e.GetKey());
+
+      if (e.GetValue() > 0)
+        heldNotes[note] = e.GetValue();
+      else
+        heldNotes.erase(note);
     }
   }
+  for (const auto &note : heldNotes) {
+    GOMidiEvent e;
+
+    e.SetMidiType(GOMidiEvent::MIDI_NOTE);
+    e.SetChannel(note.first.first);
+    e.SetKey(note.first.second);
+    e.SetValue(note.second);
+    e.SetDevice(m_DeviceID);
+    e.SetTime(now);
+    e.SetAllowedToReload(false);
+    PlayMidiEvent(e);
+  }
+}
+
+void GOMidiPlayer::StopPlaying() {
+  if (m_IsPlaying)
+    SendAllNotesOff();
 
   m_IsPlaying = false;
   ResetUI();
@@ -351,18 +393,7 @@ void GOMidiPlayer::SeekTo(double positionMs) {
 
     r_timer.DeleteTimer(this);
     // silence the notes that are sounding now
-    for (unsigned channelN = 1; channelN <= 16; channelN++) {
-      GOMidiEvent e;
-
-      e.SetMidiType(GOMidiEvent::MIDI_CTRL_CHANGE);
-      e.SetChannel(channelN);
-      e.SetKey(MIDI_CTRL_NOTES_OFF);
-      e.SetValue(0);
-      e.SetDevice(m_DeviceID);
-      e.SetTime(now);
-      e.SetAllowedToReload(false);
-      PlayMidiEvent(e);
-    }
+    SendAllNotesOff();
 
     // send everything before the position except the notes
     m_content.Reset();

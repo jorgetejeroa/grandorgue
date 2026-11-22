@@ -28,10 +28,13 @@ public:
 
 private:
   std::vector<Marker> m_markers; // sorted by position
+  int m_VolumeOffset;            // the volume change of the piece in dB
 
   void Sort();
 
 public:
+  GOMidiMarkers() : m_VolumeOffset(0) {}
+
   /** @return the markers file belonging to a MIDI file */
   static wxString getMarkersPath(const wxString &midiPath);
 
@@ -48,7 +51,16 @@ public:
    */
   bool Save(const wxString &midiPath) const;
 
-  void Clear() { m_markers.clear(); }
+  void Clear() {
+    m_markers.clear();
+    m_VolumeOffset = 0;
+  }
+  /**
+   * @return the volume change of the piece in dB, applied while it plays.
+   *   Stored in the same file as the markers
+   */
+  int GetVolumeOffset() const { return m_VolumeOffset; }
+  void SetVolumeOffset(int offset) { m_VolumeOffset = offset; }
   const std::vector<Marker> &GetMarkers() const { return m_markers; }
   unsigned GetCount() const { return m_markers.size(); }
 

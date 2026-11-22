@@ -86,6 +86,13 @@ private:
    */
   GOTime ToRealTime(double fileTimeMs) const;
   void HandleTimer() override;
+  /** Silences all notes the player may have started */
+  void SendAllNotesOff();
+  /**
+   * Starts again the notes that are held at the current position of the
+   * file, after the notes have been silenced (pause, seek)
+   */
+  void SendHeldNotes();
 
 public:
   GOMidiPlayer(GOOrganController *organController);

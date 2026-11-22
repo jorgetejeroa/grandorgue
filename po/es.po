@@ -4714,3 +4714,16 @@ msgstr ""
 "Se guarda una copia del archivo original en la subcarpeta \"%s\" (solo la primera vez, así que siempre es la grabación original).\n"
 "\n"
 "¿Continuar?"
+
+msgid "Volume of this piece (dB):"
+msgstr "Volumen de esta pieza (dB):"
+
+msgid "Silence between pieces (seconds):"
+msgstr "Silencio entre piezas (segundos):"
+
+msgid "Could not save the volume of the piece."
+msgstr "No se ha podido guardar el volumen de la pieza."
+
+#, c-format
+msgid "%s starts in %u seconds"
+msgstr "%s empieza en %u segundos"

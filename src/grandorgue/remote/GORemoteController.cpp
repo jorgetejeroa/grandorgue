@@ -269,6 +269,8 @@ std::string GORemoteController::GetStateJson() {
   json.Value(playlist.IsAutoAdvance());
   json.Key("repeat");
   json.Value(playlist.IsRepeat());
+  json.Key("startingIn");
+  json.Value((long long)playlist.GetSecondsToStart());
   json.Key("fading");
   json.Value(playlist.IsFading());
 

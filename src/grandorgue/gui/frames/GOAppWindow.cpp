@@ -1253,6 +1253,8 @@ void GOAppWindow::SetVolume(int volume) {
     p_OrganController->SetGain(volume);
   for (auto pGauge : m_VolumeGauge)
     pGauge->ResetClip();
+  if (m_MidiPlaylist)
+    m_MidiPlaylist->OnVolumeSettingChanged();
 }
 
 int GOAppWindow::GetTranspose() { return r_config.Transpose(); }
@@ -1438,6 +1440,9 @@ void GOAppWindow::OnSettingsVolume(wxCommandEvent &event) {
     p_OrganController->SetGain(n);
   for (unsigned i = 0; i < m_VolumeGauge.size(); i++)
     m_VolumeGauge[i]->ResetClip();
+  // the gain does not contain the volume of the playing piece any more
+  if (m_MidiPlaylist)
+    m_MidiPlaylist->OnVolumeSettingChanged();
 }
 
 void GOAppWindow::OnSettingsPolyphony(wxCommandEvent &event) {

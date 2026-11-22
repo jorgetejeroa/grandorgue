@@ -28,6 +28,8 @@ class wxListBox;
 class wxPanel;
 class wxScrollEvent;
 class wxSlider;
+class wxSpinCtrl;
+class wxSpinEvent;
 class wxStaticText;
 
 /**
@@ -111,9 +113,19 @@ private:
   int m_FadeStartGain;
   GOTime m_FadeStart;
   wxTimer m_FadeTimer;
+  // the silence before the next piece
+  wxTimer m_StartTimer;
+  int m_PendingIndex; // the piece waiting to start or wxNOT_FOUND
+  GOTime m_StartAt;
+  // the volume change of the playing piece added to the organ gain now
+  wxTimer m_GainTimer;
+  int m_AppliedOffset;
+  GOMidiPlayer *p_GainPlayer; // the player m_AppliedOffset belongs to
   wxStaticText *m_TempoText;
   wxCheckBox *m_AutoAdvance;
   wxCheckBox *m_Repeat;
+  wxSpinCtrl *m_Gap;
+  wxSpinCtrl *m_PieceVolume;
   wxStaticText *m_StatusText;
   wxTimer m_RefreshTimer;
 
@@ -144,7 +156,13 @@ private:
   wxString GetSelectedPath() const;
   bool IsLoadedByMe(const wxString &path);
   bool LoadIndex(int index);
-  void PlayIndex(int index);
+  /**
+   * Plays a piece
+   * @param index the piece
+   * @param hasGap whether to wait the silence between pieces before
+   */
+  void PlayIndex(int index, bool hasGap = false);
+  void CancelPendingStart();
   void OnFileFinished();
   void GoToPiece(int index);
   void CancelFadeOut();
@@ -164,6 +182,10 @@ private:
   void OnStop(wxCommandEvent &event);
   void OnFadeOut(wxCommandEvent &event);
   void OnFadeTimer(wxTimerEvent &event);
+  void OnStartTimer(wxTimerEvent &event);
+  void OnGainTimer(wxTimerEvent &event);
+  void OnGap(wxSpinEvent &event);
+  void OnPieceVolume(wxSpinEvent &event);
   void OnNext(wxCommandEvent &event);
   void OnSlower(wxCommandEvent &event);
   void OnTempoReset(wxCommandEvent &event);
@@ -258,6 +280,18 @@ public:
   /** @return the markers of the loaded piece */
   const GOMidiMarkers &GetMarkers();
   bool IsFading() const { return m_IsFading; }
+  /** @return the seconds until the next piece starts, 0 if none waits */
+  unsigned GetSecondsToStart() const;
+  /**
+   * Adds the volume change of the playing piece to the organ gain, or
+   * removes it when no piece plays
+   */
+  void ApplyGain();
+  /**
+   * Called when the volume setting has set the organ gain, which removed the
+   * volume change of the piece
+   */
+  void OnVolumeSettingChanged();
 
   DECLARE_EVENT_TABLE()
 };

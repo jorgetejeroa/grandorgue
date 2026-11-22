@@ -383,6 +383,7 @@ GOConfig::GOConfig(
     MidiPlaylistAutoAdvance(
       this, GENERAL, wxT("MIDIPlaylistAutoAdvance"), false),
     MidiPlaylistRepeat(this, GENERAL, wxT("MIDIPlaylistRepeat"), false),
+    MidiPlaylistGap(this, GENERAL, wxT("MIDIPlaylistGap"), 0, 10, 3),
     RemoteEnabled(this, GENERAL, wxT("RemoteEnabled"), false),
     RemotePort(this, GENERAL, wxT("RemotePort"), 1024, 65535, 8080),
     RemotePin(this, GENERAL, wxT("RemotePin"), wxEmptyString),

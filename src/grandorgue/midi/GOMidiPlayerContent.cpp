@@ -132,6 +132,12 @@ const GOMidiEvent &GOMidiPlayerContent::GetCurrentEvent() {
   return m_Events[m_Pos];
 }
 
+const GOMidiEvent &GOMidiPlayerContent::GetEvent(unsigned index) const {
+  return m_Events[index];
+}
+
+unsigned GOMidiPlayerContent::GetEventCount() const { return m_Events.size(); }
+
 GOTime GOMidiPlayerContent::GetLength() const {
   return m_Events.empty() ? GOTime(0) : m_Events.back().GetTime();
 }

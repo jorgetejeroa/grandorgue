@@ -21,6 +21,7 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
+#include <wx/spinctrl.h>
 #include <wx/stattext.h>
 #include <wx/textdlg.h>
 #include <wx/weakref.h>
@@ -60,6 +61,10 @@ enum {
   ID_PLAYLIST_REPEAT,
   ID_PLAYLIST_ADD_MARKER,
   ID_PLAYLIST_EDIT_MARKERS,
+  ID_PLAYLIST_START_TIMER,
+  ID_PLAYLIST_GAIN_TIMER,
+  ID_PLAYLIST_GAP,
+  ID_PLAYLIST_PIECE_VOLUME,
 };
 
 // the fade out: the volume goes down by FADE_DEPTH_DB in FADE_DURATION_MS,
@@ -98,6 +103,10 @@ EVT_BUTTON(ID_PLAYLIST_DELETE_LIST, GOMidiPlaylistDialog::OnDeleteList)
 EVT_CHECKBOX(ID_PLAYLIST_REPEAT, GOMidiPlaylistDialog::OnRepeat)
 EVT_BUTTON(ID_PLAYLIST_ADD_MARKER, GOMidiPlaylistDialog::OnAddMarker)
 EVT_BUTTON(ID_PLAYLIST_EDIT_MARKERS, GOMidiPlaylistDialog::OnEditMarkers)
+EVT_TIMER(ID_PLAYLIST_START_TIMER, GOMidiPlaylistDialog::OnStartTimer)
+EVT_TIMER(ID_PLAYLIST_GAIN_TIMER, GOMidiPlaylistDialog::OnGainTimer)
+EVT_SPINCTRL(ID_PLAYLIST_GAP, GOMidiPlaylistDialog::OnGap)
+EVT_SPINCTRL(ID_PLAYLIST_PIECE_VOLUME, GOMidiPlaylistDialog::OnPieceVolume)
 EVT_COMMAND_SCROLL_THUMBTRACK(
   ID_PLAYLIST_TIMELINE, GOMidiPlaylistDialog::OnTimelineTrack)
 EVT_COMMAND_SCROLL_THUMBRELEASE(
@@ -130,6 +139,12 @@ GOMidiPlaylistDialog::GOMidiPlaylistDialog(
     m_FadeStartGain(0),
     m_FadeStart(0),
     m_FadeTimer(this, ID_PLAYLIST_FADE_TIMER),
+    m_StartTimer(this, ID_PLAYLIST_START_TIMER),
+    m_PendingIndex(wxNOT_FOUND),
+    m_StartAt(0),
+    m_GainTimer(this, ID_PLAYLIST_GAIN_TIMER),
+    m_AppliedOffset(0),
+    p_GainPlayer(nullptr),
     m_RefreshTimer(this, ID_PLAYLIST_TIMER),
     m_LoadedIndex(wxNOT_FOUND),
     m_MarkersTempo(0) {
@@ -225,6 +240,26 @@ GOMidiPlaylistDialog::GOMidiPlaylistDialog(
   markersSizer->Add(m_EditMarkersButton, 0, wxALIGN_TOP);
   topSizer->Add(markersSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
 
+  // the volume change of the loaded piece
+  wxBoxSizer *pieceVolumeSizer = new wxBoxSizer(wxHORIZONTAL);
+  pieceVolumeSizer->Add(
+    new wxStaticText(this, wxID_ANY, _("Volume of this piece (dB):")),
+    0,
+    wxALIGN_CENTER_VERTICAL | wxRIGHT,
+    8);
+  m_PieceVolume = new wxSpinCtrl(
+    this,
+    ID_PLAYLIST_PIECE_VOLUME,
+    wxEmptyString,
+    wxDefaultPosition,
+    wxSize(80, -1),
+    wxSP_ARROW_KEYS,
+    -20,
+    20,
+    0);
+  pieceVolumeSizer->Add(m_PieceVolume, 0, wxALIGN_CENTER_VERTICAL);
+  topSizer->Add(pieceVolumeSizer, 0, wxLEFT | wxRIGHT | wxTOP, 8);
+
   // the transport buttons
   wxBoxSizer *transportSizer = new wxBoxSizer(wxHORIZONTAL);
   m_PrevButton = new wxButton(this, ID_PLAYLIST_PREV, _("<< Previous"));
@@ -288,6 +323,25 @@ GOMidiPlaylistDialog::GOMidiPlaylistDialog(
   m_Repeat->SetValue(r_config.MidiPlaylistRepeat());
   topSizer->Add(m_Repeat, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+  wxBoxSizer *gapSizer = new wxBoxSizer(wxHORIZONTAL);
+  gapSizer->Add(
+    new wxStaticText(this, wxID_ANY, _("Silence between pieces (seconds):")),
+    0,
+    wxALIGN_CENTER_VERTICAL | wxRIGHT,
+    8);
+  m_Gap = new wxSpinCtrl(
+    this,
+    ID_PLAYLIST_GAP,
+    wxEmptyString,
+    wxDefaultPosition,
+    wxSize(70, -1),
+    wxSP_ARROW_KEYS,
+    0,
+    10,
+    r_config.MidiPlaylistGap());
+  gapSizer->Add(m_Gap, 0, wxALIGN_CENTER_VERTICAL);
+  topSizer->Add(gapSizer, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
   // the status line
   m_StatusText = new wxStaticText(
     this,
@@ -299,6 +353,8 @@ GOMidiPlaylistDialog::GOMidiPlaylistDialog(
   topSizer->Add(m_StatusText, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
   SetSizerAndFit(topSizer);
+  // the volume of a piece must follow it even with the window hidden
+  m_GainTimer.Start(500);
   FillList();
   UpdateState();
 }
@@ -306,6 +362,8 @@ GOMidiPlaylistDialog::GOMidiPlaylistDialog(
 GOMidiPlaylistDialog::~GOMidiPlaylistDialog() {
   m_RefreshTimer.Stop();
   m_FadeTimer.Stop();
+  m_StartTimer.Stop();
+  m_GainTimer.Stop();
 }
 
 wxArrayString GOMidiPlaylistDialog::GetFolderFileNames() const {
@@ -422,24 +480,115 @@ bool GOMidiPlaylistDialog::LoadIndex(int index) {
         self->CallAfter(&GOMidiPlaylistDialog::OnFileFinished);
     });
     if (isLoaded) {
+      GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
+
       m_LoadedPath = path;
       m_LoadedIndex = index;
+      // every piece starts with its own tempo and key
+      if (pPlayer)
+        pPlayer->SetTempoPercent(100);
+      if (r_host.GetTranspose() != 0)
+        r_host.SetTranspose(0);
     }
   }
   UpdateState();
   return isLoaded;
 }
 
-void GOMidiPlaylistDialog::PlayIndex(int index) {
+void GOMidiPlaylistDialog::PlayIndex(int index, bool hasGap) {
+  CancelPendingStart();
   if (
     index >= 0 && index < (int)m_Files.GetCount()
     && (IsLoadedByMe(m_Files[index]) || LoadIndex(index))) {
     GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
+    const int gapMs = m_Gap->GetValue() * 1000;
 
-    if (pPlayer)
+    if (hasGap && gapMs > 0) {
+      // a short silence, so the change of the pieces is not abrupt
+      m_PendingIndex = index;
+      m_StartAt = wxGetLocalTimeMillis() + gapMs;
+      m_StartTimer.StartOnce(gapMs);
+    } else if (pPlayer)
       pPlayer->Play();
   }
   UpdateState();
+}
+
+void GOMidiPlaylistDialog::CancelPendingStart() {
+  m_StartTimer.Stop();
+  m_PendingIndex = wxNOT_FOUND;
+}
+
+void GOMidiPlaylistDialog::OnStartTimer(wxTimerEvent &event) {
+  GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
+  const int index = m_PendingIndex;
+
+  m_PendingIndex = wxNOT_FOUND;
+  if (
+    pPlayer && index >= 0 && index < (int)m_Files.GetCount()
+    && IsLoadedByMe(m_Files[index]) && !pPlayer->IsPlaying())
+    pPlayer->Play();
+  UpdateState();
+}
+
+unsigned GOMidiPlaylistDialog::GetSecondsToStart() const {
+  unsigned seconds = 0;
+
+  if (m_PendingIndex != wxNOT_FOUND) {
+    const double remainingMs = (m_StartAt - wxGetLocalTimeMillis()).ToDouble();
+
+    seconds = remainingMs > 0 ? (unsigned)ceil(remainingMs / 1000.0) : 1;
+  }
+  return seconds;
+}
+
+void GOMidiPlaylistDialog::ApplyGain() {
+  GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
+
+  // another organ has its own gain: nothing of ours is in it
+  if (pPlayer != p_GainPlayer) {
+    p_GainPlayer = pPlayer;
+    m_AppliedOffset = 0;
+  }
+  if (!m_IsFading && pPlayer) {
+    const bool isPieceSounding
+      = !m_LoadedPath.IsEmpty() && pPlayer->IsPlaying();
+    const int wanted = isPieceSounding ? m_Markers.GetVolumeOffset() : 0;
+
+    if (wanted != m_AppliedOffset) {
+      r_host.SetGain(r_host.GetGain() - m_AppliedOffset + wanted);
+      m_AppliedOffset = wanted;
+    }
+  }
+}
+
+void GOMidiPlaylistDialog::OnVolumeSettingChanged() {
+  m_AppliedOffset = 0;
+  ApplyGain();
+}
+
+void GOMidiPlaylistDialog::OnGainTimer(wxTimerEvent &event) {
+  UpdateMarkers();
+  ApplyGain();
+}
+
+void GOMidiPlaylistDialog::OnGap(wxSpinEvent &event) {
+  r_config.MidiPlaylistGap(m_Gap->GetValue());
+  r_config.Flush();
+}
+
+void GOMidiPlaylistDialog::OnPieceVolume(wxSpinEvent &event) {
+  if (!m_LoadedPath.IsEmpty()) {
+    UpdateMarkers();
+    m_Markers.SetVolumeOffset(m_PieceVolume->GetValue());
+    if (!m_Markers.Save(m_LoadedPath))
+      wxMessageBox(
+        _("Could not save the volume of the piece."),
+        _("Volume of this piece (dB):"),
+        wxOK | wxICON_ERROR,
+        this);
+    ApplyGain();
+  }
 }
 
 void GOMidiPlaylistDialog::OnFileFinished() {
@@ -459,7 +608,7 @@ void GOMidiPlaylistDialog::OnFileFinished() {
   if (next != wxNOT_FOUND && next < (int)m_Files.GetCount()) {
     // no automatic start while the music is being faded out
     if (m_AutoAdvance->GetValue() && !m_IsFading)
-      PlayIndex(next);
+      PlayIndex(next, true);
     else
       // prepare the next piece so that only Play has to be pressed
       LoadIndex(next);
@@ -497,7 +646,8 @@ void GOMidiPlaylistDialog::UpdateState() {
   m_PauseButton->Enable(player && player->IsPlaying());
   m_PauseButton->SetLabel(
     player && player->IsPaused() ? _("Continue") : _("Pause"));
-  m_StopButton->Enable(player && player->IsPlaying());
+  m_StopButton->Enable(
+    player && (player->IsPlaying() || m_PendingIndex != wxNOT_FOUND));
   m_FadeOutButton->Enable(
     player && player->IsPlaying() && !player->IsPaused() && !m_IsFading);
 
@@ -514,17 +664,23 @@ void GOMidiPlaylistDialog::UpdateState() {
     status = _("Click on a piece to load it");
   else {
     const wxString name = wxFileName(m_LoadedPath).GetName();
+    const unsigned secondsToStart = GetSecondsToStart();
 
-    if (player->IsPaused())
+    if (secondsToStart > 0)
+      status
+        = wxString::Format(_("%s starts in %u seconds"), name, secondsToStart);
+    else if (player->IsPaused())
       status = wxString::Format(_("Paused: %s"), name);
     else if (player->IsPlaying())
       status = wxString::Format(_("Playing: %s"), name);
-    if (player->IsPlaying() && GetSelectedPath() != m_LoadedPath)
+    else
+      status = wxString::Format(_("Ready to play: %s"), name);
+    if (
+      player->IsPlaying() && !GetSelectedPath().IsEmpty()
+      && GetSelectedPath() != m_LoadedPath)
       status += wxT("  -  ")
         + wxString::Format(
                   _("Next: %s"), wxFileName(GetSelectedPath()).GetName());
-    else
-      status = wxString::Format(_("Ready to play: %s"), name);
   }
   if (m_StatusText->GetLabel() != status)
     m_StatusText->SetLabel(status);
@@ -540,7 +696,9 @@ void GOMidiPlaylistDialog::UpdateState() {
   m_SaveTempoButton->Enable(
     player && !m_LoadedPath.IsEmpty() && !player->IsPlaying()
     && (player->GetTempoPercent() != 100 || r_host.GetTranspose() != 0));
+  m_PieceVolume->Enable(!m_LoadedPath.IsEmpty());
   UpdateTimeline();
+  ApplyGain();
 }
 
 wxString GOMidiPlaylistDialog::FormatTime(double fileTimeMs) const {
@@ -745,28 +903,37 @@ void GOMidiPlaylistDialog::SelectPiece(int index) {
 void GOMidiPlaylistDialog::PlayPiece(int index) {
   GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
 
+  const bool wasPlaying = pPlayer && pPlayer->IsPlaying();
+
   CancelFadeOut();
   // a double click on the playing piece starts it again
-  if (pPlayer && pPlayer->IsPlaying())
+  if (wasPlaying)
     pPlayer->StopPlaying();
-  PlayIndex(index);
+  PlayIndex(index, wasPlaying);
 }
 
 void GOMidiPlaylistDialog::PlayOrContinue() {
   GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
 
   CancelFadeOut();
-  if (pPlayer && pPlayer->IsPaused() && IsLoadedByMe(GetSelectedPath()))
+  if (m_PendingIndex != wxNOT_FOUND)
+    // Play during the silence: start at once
+    PlayIndex(m_PendingIndex);
+  else if (pPlayer && pPlayer->IsPaused() && IsLoadedByMe(GetSelectedPath()))
     pPlayer->Pause(); // continue playing
   else if (!(pPlayer && pPlayer->IsPlaying()
-             && IsLoadedByMe(GetSelectedPath())))
-    PlayIndex(m_List->GetSelection());
+             && IsLoadedByMe(GetSelectedPath()))) {
+    const bool wasPlaying = pPlayer && pPlayer->IsPlaying();
+
+    PlayIndex(m_List->GetSelection(), wasPlaying);
+  }
   UpdateState();
 }
 
 void GOMidiPlaylistDialog::TogglePause() {
   GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
 
+  CancelPendingStart();
   if (pPlayer)
     pPlayer->Pause();
   UpdateState();
@@ -775,6 +942,7 @@ void GOMidiPlaylistDialog::TogglePause() {
 void GOMidiPlaylistDialog::Stop() {
   GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
 
+  CancelPendingStart();
   if (pPlayer)
     pPlayer->StopPlaying();
   UpdateState();
@@ -785,10 +953,14 @@ void GOMidiPlaylistDialog::GoToPiece(int index) {
   const bool wasPlaying = pPlayer && pPlayer->IsPlaying();
 
   if (index >= 0 && index < (int)m_Files.GetCount()) {
+    const bool isWaiting = m_PendingIndex != wxNOT_FOUND;
+
     CancelFadeOut();
-    if (wasPlaying) {
-      pPlayer->StopPlaying();
-      PlayIndex(index);
+    CancelPendingStart();
+    if (wasPlaying || isWaiting) {
+      if (wasPlaying)
+        pPlayer->StopPlaying();
+      PlayIndex(index, true);
     } else
       LoadIndex(index);
   }
@@ -812,6 +984,7 @@ void GOMidiPlaylistDialog::SeekTo(double positionMs) {
 
   if (pPlayer && !m_LoadedPath.IsEmpty()) {
     CancelFadeOut();
+    CancelPendingStart();
     pPlayer->SeekTo(positionMs);
   }
   UpdateState();
@@ -887,6 +1060,7 @@ void GOMidiPlaylistDialog::UpdateMarkers() {
       m_Markers.Clear();
     else
       m_Markers.Load(m_LoadedPath);
+    m_PieceVolume->SetValue(m_Markers.GetVolumeOffset());
     m_MarkersTempo = 0; // rebuild the buttons
   }
   if (m_MarkersTempo != tempo) {
@@ -1102,8 +1276,10 @@ void GOMidiPlaylistDialog::OnFadeTimer(wxTimerEvent &event) {
         m_FadeStartGain
         - (int)lround(FADE_DEPTH_DB * elapsedMs / FADE_DURATION_MS));
   } else if (elapsedMs >= FADE_RELEASE_MS) {
+    // the piece has stopped: its volume change is not wanted any more
     m_FadeTimer.Stop();
-    r_host.SetGain(m_FadeStartGain);
+    r_host.SetGain(m_FadeStartGain - m_AppliedOffset);
+    m_AppliedOffset = 0;
     m_IsFading = false;
   }
   UpdateState();

@@ -423,6 +423,7 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
     var status = "";
     if (!hasOrgan) status = "Carga un órgano en Grand Orgue";
     else if (state.fading) status = "Terminando suavemente…";
+    else if (state.startingIn > 0) status = "Empieza en " + state.startingIn + " s";
     else if (state.paused) status = "En pausa";
     else if (state.playing) status = "Sonando";
     else if (loadedName) status = "Preparada";
@@ -442,7 +443,7 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
     $("playpause").textContent = playing ? "⏸" : "▶";
     $("playpause").setAttribute("aria-label", playing ? "Pausa" : "Reproducir");
     $("playpause").disabled = !hasOrgan || state.files.length === 0;
-    $("stop").disabled = !state.playing;
+    $("stop").disabled = !state.playing && !(state.startingIn > 0);
     $("fade").disabled = !state.playing || state.paused || state.fading;
     $("fade").textContent = state.fading ? "Terminando…" : "Terminar suavemente";
     $("prev").disabled = !hasOrgan || state.selected <= 0;
