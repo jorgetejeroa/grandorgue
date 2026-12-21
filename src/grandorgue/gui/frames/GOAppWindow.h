@@ -63,6 +63,10 @@ private:
   std::unique_ptr<GORemoteServer> o_RemoteServer;
   // the reason why the server could not start, empty if no problem
   wxString m_RemoteError;
+  // an organ load was asked by the remote control and has not finished yet
+  bool m_IsRemoteOrganLoading = false;
+  // an organ is being loaded now
+  bool m_IsLoadingOrgan = false;
 
   wxMenu *m_file_menu;
   wxMenu *m_audio_menu;
@@ -192,6 +196,9 @@ private:
   void SetVolume(int volume) override;
   int GetTranspose() override;
   void SetTranspose(int semitones) override;
+  std::vector<GORemoteController::RemoteOrgan> GetRemoteOrgans() override;
+  void LoadOrganByHash(const wxString &hash) override;
+  bool IsOrganLoading() override;
 
   // GOMidiPlaylistDialog::Host
   GOMidiPlayer *GetMidiPlayer() override;
@@ -238,7 +245,13 @@ private:
 
   bool CloseOrgan(bool isForce = false);
   bool CloseProgram(bool isForce = false);
-  void Open(const GOOrgan &organ);
+  /**
+   * Closes the current organ and loads another one
+   * @param organ the organ to load
+   * @param isForceSave whether modified settings of the current organ are
+   *   saved without asking (nobody may be at the computer)
+   */
+  void Open(const GOOrgan &organ, bool isForceSave = false);
 
   bool InstallOrganPackage(wxString name);
   void LoadLastOrgan();

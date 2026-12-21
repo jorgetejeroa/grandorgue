@@ -198,6 +198,11 @@ void GORemoteController::Execute(
 
     if (n >= 1 && n <= (long)N_BANKED_GENERALS)
       push_button(pController, wxString::Format(wxT("General%02ld"), n));
+  } else if (action == "organ") {
+    const auto it = params.find("h");
+
+    if (it != params.end())
+      r_host.LoadOrganByHash(wxString::FromUTF8(it->second));
   } else if (action == "ogeneral" && pController) {
     const long i = get_int(params, "i", -1);
 
@@ -307,6 +312,21 @@ std::string GORemoteController::GetStateJson() {
       = pController->GetButtonControl(wxString::Format(wxT("General%02u"), n));
 
     json.Value(pButton && pButton->IsEngaged());
+  }
+  json.EndArray();
+  json.Key("organLoading");
+  json.Value(r_host.IsOrganLoading());
+  json.Key("organs");
+  json.BeginArray();
+  for (const RemoteOrgan &organ : r_host.GetRemoteOrgans()) {
+    json.BeginObject();
+    json.Key("name");
+    json.Value(organ.m_name);
+    json.Key("hash");
+    json.Value(organ.m_hash);
+    json.Key("current");
+    json.Value(organ.m_IsCurrent);
+    json.EndObject();
   }
   json.EndArray();
   json.Key("organGenerals");

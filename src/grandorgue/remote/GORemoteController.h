@@ -10,6 +10,9 @@
 
 #include <map>
 #include <string>
+#include <vector>
+
+#include <wx/string.h>
 
 class GOMidiPlaylistDialog;
 class GOOrganController;
@@ -31,9 +34,17 @@ class GOOrganController;
  * - seqprev, seqnext, seqhome: the combination sequencer
  * - general (n = 1..50), bankprev, banknext, gc: the banked generals
  * - ogeneral (i): the generals defined by the organ
+ * - organ (h): loads another installed organ, given by its hash
  */
 class GORemoteController {
 public:
+  /** An installed organ that can be loaded */
+  struct RemoteOrgan {
+    wxString m_name;
+    wxString m_hash;
+    bool m_IsCurrent;
+  };
+
   /** The services needed from the main window */
   class Host {
   public:
@@ -51,6 +62,16 @@ public:
     virtual int GetTranspose() = 0;
     /** Sets the transposition like the control of the main window */
     virtual void SetTranspose(int semitones) = 0;
+    /** @return the installed organs that can be loaded, recently used first */
+    virtual std::vector<RemoteOrgan> GetRemoteOrgans() = 0;
+    /**
+     * Starts loading another organ. The loading happens later in the main
+     * loop, so the request is answered at once
+     * @param hash the hash of the organ
+     */
+    virtual void LoadOrganByHash(const wxString &hash) = 0;
+    /** @return whether an organ is being loaded now */
+    virtual bool IsOrganLoading() = 0;
   };
 
 private:

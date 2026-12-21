@@ -95,7 +95,8 @@ GOMidiPlayer::GOMidiPlayer(GOOrganController *organController)
     m_Speed(1),
     m_TempoPercent(100),
     m_IsPlaying(false),
-    m_Pause(false) {
+    m_Pause(false),
+    p_OrganController(organController) {
   CreateButtons(*organController, BUTTON_DEFS);
   m_DeviceID = r_MidiMap.EnsureLogicalName(_("GrandOrgue MIDI Player"));
   ResetUI();
@@ -123,7 +124,7 @@ void GOMidiPlayer::Load(GOConfigReader &cfg) {
 void GOMidiPlayer::ButtonStateChanged(int id, bool newState) {
   switch (id) {
   case ID_MIDI_PLAYER_STOP:
-    StopPlaying();
+    StopAndCancel();
     break;
 
   case ID_MIDI_PLAYER_PLAY:
@@ -306,6 +307,19 @@ void GOMidiPlayer::SendHeldNotes() {
     e.SetAllowedToReload(false);
     PlayMidiEvent(e);
   }
+}
+
+void GOMidiPlayer::CancelRegistration() {
+  GOButtonControl *pGeneralCancel
+    = p_OrganController->GetButtonControl(wxT("GC"));
+
+  if (pGeneralCancel)
+    pGeneralCancel->Push();
+}
+
+void GOMidiPlayer::StopAndCancel() {
+  StopPlaying();
+  CancelRegistration();
 }
 
 void GOMidiPlayer::StopPlaying() {

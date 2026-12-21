@@ -94,6 +94,9 @@ private:
    */
   void SendHeldNotes();
 
+  // the organ, used for the general cancel after stopping
+  GOOrganController *p_OrganController;
+
 public:
   GOMidiPlayer(GOOrganController *organController);
   ~GOMidiPlayer();
@@ -124,6 +127,14 @@ public:
   void Pause();
   void StopPlaying();
   bool IsPlaying();
+
+  /**
+   * Cancels the registration left by the recording (the general cancel of
+   * the combination setter)
+   */
+  void CancelRegistration();
+  /** Stops playing and cancels the registration: the Stop of the user */
+  void StopAndCancel();
   bool IsPaused() const { return m_IsPlaying && m_Pause; }
 
   static constexpr unsigned TEMPO_MIN = 25;

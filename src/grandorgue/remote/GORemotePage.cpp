@@ -177,7 +177,7 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
 
   <div class="tabs">
     <button id="tabList" class="on">Lista</button>
-    <button id="tabCombi">Combinaciones</button>
+    <button id="tabCombi">Órgano</button>
   </div>
 
   <div class="card" id="listCard">
@@ -207,6 +207,11 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
   </div>
 
   <div id="combiCard" class="hidden">
+    <div class="card">
+      <h2>Órgano cargado</h2>
+      <select id="organSelect" aria-label="Órgano"></select>
+      <button id="organLoad" class="gold" style="width:100%">Cargar este órgano</button>
+    </div>
     <div class="card">
       <h2>Secuenciador</h2>
       <div class="row">
@@ -380,6 +385,27 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
     });
   }
 
+  var organsKey = "";
+  function renderOrgans() {
+    var organs = state.organs || [];
+    var key = JSON.stringify(organs);
+    var sel = $("organSelect");
+    if (key !== organsKey) {
+      organsKey = key;
+      sel.innerHTML = "";
+      organs.forEach(function (o) {
+        var opt = document.createElement("option");
+        opt.value = o.hash;
+        opt.textContent = o.name + (o.current ? " (cargado)" : "");
+        if (o.current) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+    var chosen = organs.filter(function (o) { return o.hash === sel.value; })[0];
+    $("organLoad").disabled = !chosen || chosen.current || state.organLoading;
+    $("organLoad").textContent = state.organLoading ? "Cargando el órgano…" : "Cargar este órgano";
+  }
+
   function renderGenerals() {
     var grid = $("generals");
     if (grid.children.length !== generalsShown) {
@@ -416,12 +442,14 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
 
   function render() {
     showApp();
-    $("organ").textContent = state.organ || "No hay ningún órgano cargado";
+    $("organ").textContent = state.organLoading ? "Cargando el órgano…"
+      : (state.organ || "No hay ningún órgano cargado");
     var hasOrgan = !!state.organ;
     var loadedName = state.loaded >= 0 ? state.files[state.loaded] : "";
     $("now").textContent = loadedName || "Ninguna pieza cargada";
     var status = "";
-    if (!hasOrgan) status = "Carga un órgano en Grand Orgue";
+    if (state.organLoading) status = "Cargando el órgano…";
+    else if (!hasOrgan) status = "Carga un órgano en Grand Orgue";
     else if (state.fading) status = "Terminando suavemente…";
     else if (state.startingIn > 0) status = "Empieza en " + state.startingIn + " s";
     else if (state.paused) status = "En pausa";
@@ -461,6 +489,7 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
     renderLists();
     renderList();
     renderMarkers();
+    renderOrgans();
     renderGenerals();
   }
 
@@ -531,6 +560,14 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--panel
   $("bankPrev").onclick = function () { cmd("bankprev"); };
   $("bankNext").onclick = function () { cmd("banknext"); };
   $("gc").onclick = function () { cmd("gc"); };
+  $("organSelect").onchange = function () { if (state) renderOrgans(); };
+  $("organLoad").onclick = function () {
+    var sel = $("organSelect");
+    var name = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : "";
+    if (!sel.value) return;
+    if (!window.confirm("¿Cargar el órgano «" + name + "»?\n\nLa música que esté sonando se detendrá y el cambio tarda unos segundos.")) return;
+    cmd("organ", {h: sel.value});
+  };
   $("moreGenerals").onclick = function () {
     generalsShown = generalsShown === 10 ? 50 : 10;
     if (state) renderGenerals();

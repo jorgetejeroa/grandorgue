@@ -673,6 +673,7 @@ bool GOAppWindow::CloseOrgan(bool isForce) {
 }
 
 void GOAppWindow::LoadOrgan(const GOOrgan &organ, const wxString &cmb) {
+  m_IsLoadingOrgan = true;
   if (mp_organ) {
     GOProgressDialog dlg;
 
@@ -698,10 +699,12 @@ void GOAppWindow::LoadOrgan(const GOOrgan &organ, const wxString &cmb) {
       p_OrganController->SetModificationListener(this);
     EnsureOrganStartedIfReady();
   }
+  m_IsLoadingOrgan = false;
+  m_IsRemoteOrganLoading = false;
 }
 
-void GOAppWindow::Open(const GOOrgan &organ) {
-  if (CloseOrgan(false)) {
+void GOAppWindow::Open(const GOOrgan &organ, bool isForceSave) {
+  if (CloseOrgan(isForceSave)) {
     GOMutexLocker m_locker(m_mutex, true);
 
     if (m_locker.IsLocked()) {
@@ -1267,6 +1270,55 @@ void GOAppWindow::SetTranspose(int semitones) {
     r_config.Transpose(semitones);
     m_Transpose->SetValue(semitones);
   }
+}
+
+std::vector<GORemoteController::RemoteOrgan> GOAppWindow::GetRemoteOrgans() {
+  const wxString currentHash = p_OrganController
+    ? p_OrganController->GetOrganInfo().GetOrganHash()
+    : wxString();
+  std::vector<const GOOrgan *> mpOrgans;
+  std::vector<GORemoteController::RemoteOrgan> organs;
+
+  for (const GOOrgan *pOrgan : r_config.GetOrganList())
+    if (pOrgan->IsUsable(r_config))
+      mpOrgans.push_back(pOrgan);
+  std::stable_sort(
+    mpOrgans.begin(), mpOrgans.end(), [](const GOOrgan *a, const GOOrgan *b) {
+      return a->GetLastUse() > b->GetLastUse();
+    });
+  for (const GOOrgan *pOrgan : mpOrgans) {
+    const wxString hash = pOrgan->GetOrganHash();
+
+    organs.push_back({pOrgan->GetUITitle(), hash, hash == currentHash});
+  }
+  return organs;
+}
+
+void GOAppWindow::LoadOrganByHash(const wxString &hash) {
+  const bool isCurrent = p_OrganController
+    && p_OrganController->GetOrganInfo().GetOrganHash() == hash;
+
+  if (!isCurrent) {
+    for (const GOOrgan *pOrgan : r_config.GetOrganList())
+      if (pOrgan->GetOrganHash() == hash && pOrgan->IsUsable(r_config)) {
+        const GOOrgan organ(*pOrgan);
+
+        m_IsRemoteOrganLoading = true;
+        // later in the main loop, so the remote request is answered at once.
+        // Modified settings of the current organ are saved without asking:
+        // nobody may be at the computer to answer
+        CallAfter([this, organ]() {
+          if (!m_InSettings)
+            Open(organ, true);
+          m_IsRemoteOrganLoading = false;
+        });
+        break;
+      }
+  }
+}
+
+bool GOAppWindow::IsOrganLoading() {
+  return m_IsRemoteOrganLoading || m_IsLoadingOrgan;
 }
 
 std::string GOAppWindow::HandleRemoteRequest(

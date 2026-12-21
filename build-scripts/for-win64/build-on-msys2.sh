@@ -64,7 +64,8 @@ CMAKE_WIN_PRMS=(-DASIO_SDK_DIR=/usr/local/asio-sdk
   -DRTAUDIO_USE_ASIO=ON
   "${CMAKE_CV2PDB_PRMS[@]}")
 
-CMAKE_APP_PRMS=(-DGO_USE_JACK=ON ${CMAKE_VERSION_PRMS} ${CMAKE_RELEASE_FLAG_PRM} ${ASAN_FLAG})
+# GrandOrgue for the parish: always an optimized build without assertions
+CMAKE_APP_PRMS=(-DGO_USE_JACK=ON ${CMAKE_VERSION_PRMS} ${CMAKE_RELEASE_FLAG_PRM} ${ASAN_FLAG} -DCMAKE_BUILD_TYPE=Release)
 
 cmake -G "MSYS Makefiles" "${CMAKE_WIN_PRMS[@]}" "${CMAKE_APP_PRMS[@]}" . "$SRC_DIR"
 make $PARALLEL_PRMS VERBOSE=1 package

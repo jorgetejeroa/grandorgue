@@ -943,8 +943,9 @@ void GOMidiPlaylistDialog::Stop() {
   GOMidiPlayer *pPlayer = r_host.GetMidiPlayer();
 
   CancelPendingStart();
+  // the Stop of the user also takes off the registration of the recording
   if (pPlayer)
-    pPlayer->StopPlaying();
+    pPlayer->StopAndCancel();
   UpdateState();
 }
 
@@ -1267,8 +1268,11 @@ void GOMidiPlaylistDialog::OnFadeTimer(wxTimerEvent &event) {
     if (!pPlayer || !pPlayer->IsPlaying() || elapsedMs >= FADE_DURATION_MS) {
       // the volume is low now: stop the piece and let the release of the
       // pipes and the reverb die away before restoring the volume
-      if (pPlayer && pPlayer->IsPlaying())
-        pPlayer->StopPlaying();
+      if (pPlayer) {
+        if (pPlayer->IsPlaying())
+          pPlayer->StopPlaying();
+        pPlayer->CancelRegistration();
+      }
       m_HasFadeStopped = true;
       m_FadeStart = wxGetLocalTimeMillis();
     } else
