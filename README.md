@@ -5,7 +5,7 @@ App para manejar el **Ahlborn SL 300** de la parroquia de San Adrián desde la t
 Esta rama (`app-sl300`) es independiente de Grand Orgue: solo contiene la app.
 
 ## Qué hace
-- **Conexión** por cable MIDI-USB o Bluetooth (WIDI). Recuerda el último dispositivo y se reconecta sola; si se corta, pausa, avisa y reintenta.
+- **Conexión** por Wi-Fi (cajita ESP32), cable MIDI-USB o Bluetooth (WIDI). Recuerda el último dispositivo y se reconecta sola; si se corta, pausa, avisa y reintenta.
 - **Carpeta** propia en la tablet, con subcarpetas.
 - **Piezas:** un toque carga, mantener pulsado toca ya; tocar otra mientras suena la deja como siguiente.
 - Reproducir / Pausa, Detener, Anterior, Siguiente, línea de tiempo (al saltar se ponen los registros y volúmenes de ese momento).
@@ -20,8 +20,15 @@ Esta rama (`app-sl300`) es independiente de Grand Orgue: solo contiene la app.
 
 **El traspositor del órgano tiene que estar a 0** para reproducir y para grabar.
 
+## Versión 0.2: conexión por Wi-Fi (cajita ESP32)
+- **Conectar → «Wi-Fi: cajita «Organo-SL300»»**. Antes hay que conectar la tablet a la red Wi-Fi **Organo-SL300** (contraseña `organosl300`) desde los ajustes de Android; si avisa de que no tiene internet, decirle que se quede conectada.
+- La app manda el MIDI por TCP a `192.168.4.1:5008` y recibe lo que toca el órgano (para grabar y ver registros). La conexión va siempre por la Wi-Fi, aunque la tablet tenga datos móviles.
+- Manda un latido (byte `FE`) cada 0,4 s si no hay nada que enviar; si deja de llegar, la cajita manda silencio al órgano.
+- Si se pierde la Wi-Fi: pausa, aviso y reconexión automática, igual que con Bluetooth. La app recuerda la elección y se conecta sola al abrirla.
+- Es el mismo código que la versión 0.3 de «Órgano Praeludium» (commit `959c415` de `app-praeludium`); solo cambia el nombre de la red.
+
 ## Cómo conseguir el APK
-Cada cambio en esta rama lo compila GitHub (pestaña **Actions**) y lo publica en **Releases** como `OrganoSL300-0.1.N.apk`. Desde la tablet: abrir la página de Releases, descargar el .apk e instalarlo. Las versiones nuevas se instalan encima.
+Cada cambio en esta rama lo compila GitHub (pestaña **Actions**) y lo publica en **Releases** como `OrganoSL300-0.2.N.apk`. Desde la tablet: abrir la página de Releases, descargar el .apk e instalarlo. Las versiones nuevas se instalan encima.
 
 ## Implementación MIDI del SL 300
 - Canales: 1 Recitativo III, 2 Grand'Organo II, 3 Positivo I, 4 Pedal, 16 común. Do grave = nota 36.

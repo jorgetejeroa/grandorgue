@@ -1718,6 +1718,7 @@ class MainActivity : Activity() {
             }
             labels.add(kind + link.nameOf(d))
         }
+        labels.add("Wi-Fi: cajita «${MidiLink.WIFI_SSID}»")
         labels.add("Buscar el órgano por Bluetooth…")
         if (link.isConnected) labels.add("Desconectar")
         AlertDialog.Builder(this)
@@ -1726,13 +1727,17 @@ class MainActivity : Activity() {
                 when {
                     which < devices.size -> {
                         val d = devices[which]
-                        prefs.edit().putString("device", link.nameOf(d)).remove("ble").apply()
+                        prefs.edit().putString("device", link.nameOf(d)).remove("ble").remove("wifi").apply()
                         link.open(d)
                     }
-                    which == devices.size -> withBt { scanBle() }
+                    which == devices.size -> {
+                        prefs.edit().putBoolean("wifi", true).remove("device").remove("ble").apply()
+                        link.openWifi()
+                    }
+                    which == devices.size + 1 -> withBt { scanBle() }
                     else -> {
                         link.close(true)
-                        prefs.edit().remove("device").remove("ble").apply()
+                        prefs.edit().remove("device").remove("ble").remove("wifi").apply()
                         statusText.text = "Sin conectar"
                     }
                 }
@@ -1776,7 +1781,7 @@ class MainActivity : Activity() {
             .setAdapter(adapterView) { _, which ->
                 stopScan()
                 val (dev, name) = found.values.elementAt(which)
-                prefs.edit().putString("ble", dev.address).putString("bleName", name).remove("device").apply()
+                prefs.edit().putString("ble", dev.address).putString("bleName", name).remove("device").remove("wifi").apply()
                 link.openBle(dev, name)
             }
             .setNegativeButton("Cancelar") { _, _ -> stopScan() }
@@ -1794,6 +1799,10 @@ class MainActivity : Activity() {
 
     @SuppressLint("MissingPermission")
     private fun autoConnect() {
+        if (prefs.getBoolean("wifi", false)) {
+            link.openWifi()
+            return
+        }
         val device = prefs.getString("device", null)
         val ble = prefs.getString("ble", null)
         if (device != null) {
