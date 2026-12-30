@@ -9,10 +9,21 @@ import android.media.midi.MidiInputPort
 import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
-/** Conexión con el órgano: por cable MIDI-USB o por Bluetooth (WIDI). */
+/**
+ * Conexión con el órgano: por cable MIDI-USB, por Bluetooth (WIDI) o por Wi-Fi
+ * (cajita ESP32 «Organo-Praeludium», TCP 192.168.4.1:5008, bytes MIDI tal cual).
+ */
 class MidiLink(
     ctx: Context,
     private val onInput: (ByteArray, Int, Int, Long) -> Unit,
@@ -21,7 +32,17 @@ class MidiLink(
     private val onConnected: () -> Unit,
     private val onDisconnected: () -> Unit
 ) {
+    companion object {
+        const val WIFI_HOST = "192.168.4.1"
+        const val WIFI_PORT = 5008
+        const val WIFI_SSID = "Organo-Praeludium"
+        const val WIFI_LABEL = "Cajita Wi-Fi"
+        /** Latido para la cajita: si deja de llegar, ella manda silencio al órgano. */
+        private const val HEARTBEAT_MS = 400L
+    }
+
     val manager = ctx.getSystemService(Context.MIDI_SERVICE) as MidiManager
+    private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val handler = Handler(Looper.getMainLooper())
     private val sendLock = Any()
 
@@ -34,7 +55,16 @@ class MidiLink(
     @Volatile var userClosed = false
         private set
 
-    val isConnected: Boolean get() = inPort != null
+    // ---- Wi-Fi
+    @Volatile private var wifiSocket: Socket? = null
+    @Volatile private var wifiQueue: LinkedBlockingQueue<ByteArray>? = null
+    @Volatile private var wifiNetwork: Network? = null
+    @Volatile private var wifiConnecting = false
+    /** Cambia en cada conexión o cierre: los hilos de una conexión vieja se paran solos. */
+    @Volatile private var wifiGen = 0
+
+    val isConnected: Boolean get() = inPort != null || wifiSocket != null
+    val isWifi: Boolean get() = wifiSocket != null
 
     private val receiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
@@ -57,6 +87,19 @@ class MidiLink(
                 }
             }
         }, handler)
+
+        // Si la tablet pierde la Wi-Fi de la cajita, se avisa enseguida.
+        try {
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    if (network == wifiNetwork) wifiFailed(wifiGen)
+                }
+            })
+        } catch (e: Exception) { }
     }
 
     @Suppress("DEPRECATION")
@@ -114,7 +157,124 @@ class MidiLink(
         onConnected()
     }
 
+    // ================================================================== Wi-Fi
+
+    /** Red Wi-Fi a la que está conectada la tablet (la de la cajita no tiene internet). */
+    @Suppress("DEPRECATION")
+    private fun findWifi(): Network? =
+        cm.allNetworks.firstOrNull { n ->
+            cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+
+    /** Conecta con la cajita ESP32. Debe llamarse desde el hilo principal. */
+    fun openWifi() {
+        if (wifiConnecting) return
+        close()
+        wifiConnecting = true
+        val gen = ++wifiGen
+        onStatus("Conectando con la $WIFI_LABEL…")
+        Thread {
+            var socket: Socket? = null
+            try {
+                val net = findWifi() ?: throw NoWifi()
+                // La conexión va siempre por la Wi-Fi, aunque la tablet tenga datos móviles.
+                socket = net.socketFactory.createSocket()
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(WIFI_HOST, WIFI_PORT), 4000)
+                val s = socket
+                val q = LinkedBlockingQueue<ByteArray>()
+                handler.post {
+                    if (gen != wifiGen) {
+                        try { s.close() } catch (e: Exception) { }
+                        return@post
+                    }
+                    wifiConnecting = false
+                    wifiSocket = s
+                    wifiQueue = q
+                    wifiNetwork = net
+                    connectedName = WIFI_LABEL
+                    userClosed = false
+                    startWifiThreads(s, q, gen)
+                    onStatus("Conectado: $WIFI_LABEL")
+                    onConnected()
+                }
+            } catch (e: Exception) {
+                try { socket?.close() } catch (x: Exception) { }
+                handler.post {
+                    if (gen != wifiGen) return@post
+                    wifiConnecting = false
+                    onStatus(
+                        if (e is NoWifi) "Conecta la tablet a la Wi-Fi «$WIFI_SSID»"
+                        else "No encuentro la $WIFI_LABEL. ¿Está enchufada y la tablet en la Wi-Fi «$WIFI_SSID»?"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private class NoWifi : Exception()
+
+    private fun startWifiThreads(s: Socket, q: LinkedBlockingQueue<ByteArray>, gen: Int) {
+        // Escritura: todo lo que manda la app, y un latido (FE) cuando no hay nada que mandar.
+        Thread {
+            try {
+                val out = s.getOutputStream()
+                val ping = byteArrayOf(0xFE.toByte())
+                while (gen == wifiGen) {
+                    val b = q.poll(HEARTBEAT_MS, TimeUnit.MILLISECONDS)
+                    out.write(b ?: ping)
+                    while (true) {
+                        val more = q.poll() ?: break
+                        out.write(more)
+                    }
+                    out.flush()
+                }
+            } catch (e: Exception) {
+                wifiFailed(gen)
+            }
+        }.start()
+        // Lectura: lo que toca el órgano (para grabar y ver los registros).
+        Thread {
+            try {
+                val inp = s.getInputStream()
+                val buf = ByteArray(512)
+                while (gen == wifiGen) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    if (n > 0) onInput(buf, 0, n, System.nanoTime())
+                }
+            } catch (e: Exception) { }
+            wifiFailed(gen)
+        }.start()
+    }
+
+    private fun wifiFailed(gen: Int) {
+        handler.post {
+            if (gen != wifiGen || wifiSocket == null) return@post
+            closeWifi()
+            onStatus("Se ha cortado la conexión con el órgano")
+            onDisconnected()
+        }
+    }
+
+    private fun closeWifi() {
+        wifiGen++
+        wifiConnecting = false
+        val s = wifiSocket
+        wifiSocket = null
+        wifiQueue = null
+        wifiNetwork = null
+        try { s?.close() } catch (e: Exception) { }
+    }
+
+    // ================================================================== envío y cierre
+
     fun send(b: ByteArray) {
+        val q = wifiQueue
+        if (q != null) {
+            q.offer(b.copyOf())
+            return
+        }
         val port = inPort ?: return
         synchronized(sendLock) {
             try {
@@ -125,6 +285,7 @@ class MidiLink(
 
     fun close(byUser: Boolean = false) {
         if (byUser) userClosed = true
+        closeWifi()
         synchronized(sendLock) {
             try { outPort?.disconnect(receiver) } catch (e: Exception) { }
             try { outPort?.close() } catch (e: Exception) { }

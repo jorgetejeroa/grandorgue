@@ -14,8 +14,14 @@ Esta rama (`app-praeludium`) es independiente de Grand Orgue: solo contiene la a
 - Terminar suavemente (baja el volumen general en 5 s) y Silencio (corta notas colgadas).
 - **Grabar**: pulsar Grabar, poner la registración o la combinación, tocar, y pulsar Parar. Se guarda como .mid en la carpeta que se está viendo. Queda además una copia interna de la última grabación.
 
+## Versión 0.3: conexión por Wi-Fi (cajita ESP32)
+- **Conectar → «Wi-Fi: cajita «Organo-Praeludium»»**. Antes hay que conectar la tablet a la red Wi-Fi **Organo-Praeludium** (contraseña `praeludium`) desde los ajustes de Android; si avisa de que no tiene internet, decirle que se quede conectada.
+- La app manda el MIDI por TCP a `192.168.4.1:5008` y recibe lo que toca el órgano (para grabar y ver registros). La conexión va siempre por la Wi-Fi, aunque la tablet tenga datos móviles.
+- Manda un latido (byte `FE`) cada 0,4 s si no hay nada que enviar; si deja de llegar, la cajita manda silencio al órgano.
+- Si se pierde la Wi-Fi: pausa, aviso y reconexión automática, igual que con Bluetooth. La app recuerda la elección y se conecta sola al abrirla.
+
 ## Cómo conseguir el APK
-Cada cambio en esta rama lo compila GitHub (pestaña **Actions**) y lo publica en **Releases** como `OrganoPraeludium-0.1.N.apk`. Desde la tablet: abrir la página de Releases del repositorio, descargar el .apk e instalarlo (la primera vez Android pide permitir instalar apps de Chrome o de Archivos). Las versiones nuevas se instalan encima.
+Cada cambio en esta rama lo compila GitHub (pestaña **Actions**) y lo publica en **Releases** como `OrganoPraeludium-0.3.N.apk`. Desde la tablet: abrir la página de Releases del repositorio, descargar el .apk e instalarlo (la primera vez Android pide permitir instalar apps de Chrome o de Archivos). Las versiones nuevas se instalan encima.
 
 ## Datos técnicos
 - Kotlin, sin librerías externas. minSdk 29 (Android 10).
